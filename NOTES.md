@@ -53,3 +53,15 @@ Consequences:
   run-all + summary verdict, records in records/.
 - Next: 14_free.sh (rows 1-4, whitelisted quartet, direct),
   15_verdict.sh (matrix rollup), optional 13b broke-signer probe.
+
+### The valoper false-cosplay trap (2026-12-30)
+
+A consensus address (the hex, and valcons) and an operator address (valoper)
+are different 20 bytes from different hash families: consensus =
+RIPEMD160(SHA256(ed25519 pubkey)); operator = the operator's ACCOUNT address.
+`keys parse` relabels bytes between bech32 prefixes but cannot convert hash
+families - relabelling the consensus hex as valoper yields a well-formed
+address that belongs to nobody (false cosplay; rig-disproved 2026-12-30).
+Authoritative valoper route: match the consensus pubkey against the staking
+validators set. Genuine relabel: account address <-> valoper (same bytes,
+prefix checksum differs) - that one is safe.

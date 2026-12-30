@@ -17,7 +17,9 @@
 # ---------------- CONFIG (per rig) ----------------
 BIN="$HOME/oa-jackal-homes/oa-68-stageA/canined-baseline"
 NODE="tcp://localhost:26657"
-KEYRING="$HOME/oa-jackal-homes/oa-testnet-200-dev/smoke-keys"
+#KEYRING="$HOME/oa-jackal-homes/oa-testnet-200-dev/smoke-keys"
+KEYRING="$HOME/oa-jackal-homes/oa-testnet-200-dev-id"
+#KEYRING="$HOME/oa-jackal-homes/oa-testnet-200-dev/boot-home"
 NODE_HOME="$HOME/oa-jackal-homes/oa-testnet-200-dev/boot-home"
 EXPECTED_CHAIN_ID="jackal-testnet-1"
 DENOM="ujkl"
@@ -110,11 +112,53 @@ esac
     say "skipped   : node unreachable"
   fi
 
-  # 6) summary
+  # 6) addresses - identity tie + derivation (state law: derive here, reuse later)
+  say "-- addresses --"
+  PVK="$NODE_HOME/config/priv_validator_key.json"
+  PVK_HEX=""; PVK_PB64=""
+  [ -f "$PVK" ] && { PVK_HEX=$(jq -r '.address // ""' "$PVK"); PVK_PB64=$(jq -r '.pub_key.value // ""' "$PVK"); }
+  if [ -n "$PVK_HEX" ] && [ -n "$VADDR" ] && [ "$PVK_HEX" != "$VADDR" ]; then
+    say "  NOTE: node reports consensus $VADDR but NODE_HOME signs with $PVK_HEX - wrong NODE_HOME?"
+  fi
+  PB64="$PVK_PB64"
+  [ -z "$PB64" ] && [ -n "$ST" ] && PB64=$(printf '%s' "$ST" | jq -r '.ValidatorInfo.PubKey.value // ""')
+  say "consensus : ${VADDR:-na}  pubkey_b64=$([ -n "$PB64" ] && echo set || echo missing)"
+
+  # valcons - show-address from NODE_HOME, cross-checked by prefix relabel of the hex
+  VALCONS=$("$BIN" tendermint show-address --home "$NODE_HOME" 2>/dev/null)
+  VC_RELAB=$("$BIN" keys parse "$VADDR" 2>/dev/null | grep -m1 'valcons1' | tr -d ' -')
+  if [ -n "$VALCONS" ] && [ -n "$VC_RELAB" ] && [ "$VALCONS" != "$VC_RELAB" ]; then
+    say "  NOTE: valcons cross-check mismatch (show-address=$VALCONS relabel=$VC_RELAB)"
+  fi
+  say "valcons   : ${VALCONS:-na}"
+
+  # valoper - staking match on consensus pubkey (AUTHORITATIVE route; see NOTES.md trap)
+  VALOPER=""
+  if [ -n "$ST" ] && [ -n "$PB64" ]; then
+    VALOPER=$("$BIN" query staking validators --node "$NODE" --output json 2>/dev/null \
+      | jq -r --arg pk "$PB64" '[.validators[] | select(.consensus_pubkey.key==$pk) | .operator_address][0] // ""')
+    if [ -n "$VALOPER" ]; then
+      say "valoper   : $VALOPER  (staking match on consensus pubkey)"
+    else
+      say "  NOTE: valoper NO-MATCH in staking set (pubkey unbonded here?) - nothing written"
+    fi
+  else
+    say "valoper   : skipped (node unreachable or pubkey missing)"
+  fi
+
+  # band state - the four derived facts (state law)
+  [ -n "$VADDR" ] && state_set CONSENSUS_HEX "$VADDR"
+  [ -n "$PB64" ] && state_set CONSENSUS_PUBKEY_B64 "$PB64"
+  [ -n "$VALCONS" ] && state_set VALCONS_ADDR "$VALCONS"
+  [ -n "$VALOPER" ] && state_set VALOPER_ADDR "$VALOPER"
+
+  # 7) summary
   say "-- summary --"
   say "binary    : version=${VER:-na}"
   say "node_ok   : $([ -n "$ST" ] && echo yes || echo no)  chain=${NET:-na}  height=${HEIGHT:-na}"
   say "keys      : $(printf '%s\n' "$MAP" | grep -c .)"
+  say "valcons   : ${VALCONS:-na}"
+  say "valoper   : ${VALOPER:-na}"
   say "record    : $OUTFILE"
   say "== end =="
 }
