@@ -1,0 +1,14 @@
+# --- run churn: never tracked (matches at any band depth) ---
+records/
+tx-work/
+state/
+discovery/
+tx-film/
+
+# --- per-rig config: local overrides never ship (config.env.example is the tracked template) ---
+config.env
+*.env
+
+# --- editor / system noise ---
+*.swp
+.DS_Store
