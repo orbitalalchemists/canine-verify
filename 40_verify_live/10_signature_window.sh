@@ -75,8 +75,8 @@ esac
 
   # 3) signature window - last WINDOW_BLOCKS committed blocks (filmed /commit shape)
   C=0; ERRS=0; MISSES=""
-  i=1
-  while [ "$i" -le "$WINDOW_BLOCKS" ]; do
+  i=0
+  while [ "$i" -lt "$WINDOW_BLOCKS" ]; do
     N=$((HEIGHT-i))
     S=$(curl -s "$HTTP_NODE/commit?height=$N" | jq --arg a "$CONSENSUS_HEX" \
         '[.result.signed_header.commit.signatures[]? | select(. != null and .validator_address==$a)] | length')
