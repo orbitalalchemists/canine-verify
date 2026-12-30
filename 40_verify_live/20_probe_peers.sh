@@ -21,6 +21,7 @@ main() {
 
 ABOUT="Reads live peers (/net_info) and configured persistent_peers
 (config.toml), prints the FULL configured list and the FULL live
+list, each row cross-checked against the other side, and flags
 mismatches: connected-but-unconfigured, and configured-but-absent
 (cometbft rejects dials whose answering ID differs - a mismatch shows
 as configured-but-absent). Read-only - nothing is changed."
