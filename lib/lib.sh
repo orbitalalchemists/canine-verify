@@ -38,3 +38,40 @@ parse() { # $1 broadcast output; sets BCODE BHT BGAS BHASH
   BGAS=$(printf '%s'  "$1" | grep -m1 '^gas_used:' | awk '{print $2}' | tr -d '"')
   BHASH=$(printf '%s' "$1" | grep -m1 '^txhash:' | awk '{print $2}')
 }
+
+# ---------------- state writing (state law: band state/env.sh) ----------------
+# state_set KEY VALUE [EXTRA]
+#   Writes:  KEY="VALUE"  # <caller-script> <UTC-stamp> [height=H] [EXTRA]
+#   into $STATE_FILE (default: $SCRIPT_DIR/state/env.sh). If KEY already has
+#   a line there it is REPLACED in place - never appended, never duplicated;
+#   legacy duplicate lines collapse into the one new line. Atomic (temp file
+#   + mv). VALUE must be quote- and backslash-free (addresses, numbers, paths).
+state_set() {
+  local KEY="$1" VAL="$2" EXTRA="${3-}" tmp exist=0 l
+  local SRC CALLER STAMP TAG DIR
+  if [ -z "$KEY" ] || case "$KEY" in *[!A-Za-z0-9_]*) true;; *) false;; esac; then
+    say "state_set: bad KEY '$KEY'"; return 1
+  fi
+  case "$VAL" in *'"'*|*'\'*) say "state_set: VALUE must not contain quotes/backslashes"; return 1;; esac
+  STATE_FILE="${STATE_FILE:-$SCRIPT_DIR/state/env.sh}"
+  SRC="${BASH_SOURCE[1]:-unknown}"; CALLER="$(basename "$SRC")"; CALLER="${CALLER%.sh}"
+  STAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  TAG="$CALLER $STAMP"
+  [ -n "${HEIGHT:-}" ] && TAG="$TAG height=$HEIGHT"
+  [ -n "$EXTRA" ] && TAG="$TAG $EXTRA"
+  DIR="$(dirname "$STATE_FILE")"
+  mkdir -p "$DIR" || { say "state_set: cannot create $DIR"; return 1; }
+  tmp="$(mktemp "$DIR/.state.XXXXXX")" || { say "state_set: mktemp failed"; return 1; }
+  if [ -f "$STATE_FILE" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do
+      case "$l" in
+        "$KEY="*) if [ "$exist" = 0 ]; then printf '%s\n' "$KEY=\"$VAL\"  # $TAG"; exist=1; fi ;;
+        *) printf '%s\n' "$l" ;;
+      esac
+    done < "$STATE_FILE" > "$tmp"
+  fi
+  [ "$exist" = 0 ] && printf '%s\n' "$KEY=\"$VAL\"  # $TAG" >> "$tmp"
+  mv "$tmp" "$STATE_FILE" || { rm -f "$tmp"; say "state_set: move failed"; return 1; }
+  if [ "$exist" = 1 ]; then say "state     : $KEY updated in place"; else say "state     : $KEY written (new)"; fi
+  return 0
+}
