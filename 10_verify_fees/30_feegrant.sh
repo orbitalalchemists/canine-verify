@@ -275,14 +275,8 @@ EOJ
     '[.allowances[]? | select(.grantee==$d) | .allowance.spend_limit[]? | select(.denom==$dn).amount][0] // ""' \
     "$WORKDIR/state-grants.json" 2>/dev/null)
   if [ -n "$AREM" ]; then
-    SF="$SCRIPT_DIR/state/env.sh"
-    mkdir -p "$SCRIPT_DIR/state" && touch "$SF"
-    if grep -q '^ALLOWANCE_REMAINING=' "$SF"; then
-      sed -i "s/^ALLOWANCE_REMAINING=.*/ALLOWANCE_REMAINING=\"$AREM\"  # 30_feegrant $(date -u +%Y-%m-%dT%H:%M:%SZ) height=${BHT:-na}/" "$SF"
-    else
-      printf 'ALLOWANCE_REMAINING="%s"  # 30_feegrant %s height=%s\n' "$AREM" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${BHT:-na}" >> "$SF"
-    fi
-    say "state     : ALLOWANCE_REMAINING=$AREM -> $SF"
+    state_set ALLOWANCE_REMAINING "$AREM"
+    say "state     : ALLOWANCE_REMAINING=$AREM -> $SCRIPT_DIR/state/env.sh"
   else
     say "state     : allowance not parsed (no live grant?) - state not written"
   fi

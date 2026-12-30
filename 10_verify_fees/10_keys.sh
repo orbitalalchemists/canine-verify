@@ -102,16 +102,7 @@ esac
 
   # 4b) band state — the discovering script writes state (state law)
   if [ -n "$GADDR" ] && [ -n "$DADDR" ]; then
-    STATDIR="$SCRIPT_DIR/state"
-    mkdir -p "$STATDIR" && {
-      cat > "$STATDIR/env.sh" <<EOS
-# 10_verify_fees/state/env.sh - discovered facts for this band
-# written by 10_keys.sh at $(date -u +%Y-%m-%dT%H:%M:%SZ) height=${HEIGHT:-na}
-GRANTER_ADDR="$GADDR"
-GRANTEE_ADDR="$DADDR"
-EOS
-      say "state     : written $STATDIR/env.sh (GRANTER_ADDR, GRANTEE_ADDR)"
-    } || say "  NOTE: could not write $STATDIR/env.sh"
+    state_set GRANTER_ADDR "$GADDR" && state_set GRANTEE_ADDR "$DADDR" && say "state     : written $SCRIPT_DIR/state/env.sh (GRANTER_ADDR, GRANTEE_ADDR)"
   else
     say "state     : NOT written (an address is missing)"
   fi
