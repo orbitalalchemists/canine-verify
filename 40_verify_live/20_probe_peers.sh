@@ -20,7 +20,7 @@ OUTFILE="$OUTDIR/peers_$(date -u +%Y%m%d_%H%M%S).txt"
 main() {
 
 ABOUT="Reads live peers (/net_info) and configured persistent_peers
-(config.toml), reports IDs, connection direction and IPs, and flags
+(config.toml), prints the FULL configured list and the FULL live
 mismatches: connected-but-unconfigured, and configured-but-absent
 (cometbft rejects dials whose answering ID differs - a mismatch shows
 as configured-but-absent). Read-only - nothing is changed."
@@ -49,41 +49,61 @@ esac
   [ "$NET" = "$EXPECTED_CHAIN_ID" ] || say "  NOTE: chain=$NET != expected '$EXPECTED_CHAIN_ID'"
   say "rpc       : $NODE  chain=$NET height=$HEIGHT"
 
-  # 2) configured persistent_peers (IDs only, deduped)
+  # 2) gather both sides: configured entries (id@host:port), live rows (id|dir|ip)
   CT="$NODE_HOME/config/config.toml"
   if [ ! -f "$CT" ]; then say "  NOTE: config.toml not found at $CT"; fi
   CFG_RAW=$(sed -n 's/^persistent_peers *= *"\([^"]*\)".*/\1/p' "$CT" 2>/dev/null | head -1)
+  CFG_FULL=""
+  [ -n "$CFG_RAW" ] && CFG_FULL=$(printf '%s' "$CFG_RAW" | tr ',' '\n' | sed '/^$/d' | sort -u)
+  NCFG=$(printf '%s\n' "$CFG_FULL" | grep -c .)
   CFG_IDS=""
-  [ -n "$CFG_RAW" ] && CFG_IDS=$(printf '%s' "$CFG_RAW" | tr ',' '\n' | sed -E 's/@.*//' | sed '/^$/d' | sort -u)
-  NCFG=$(printf '%s\n' "$CFG_IDS" | grep -c .)
-  [ "$NCFG" = 0 ] && say "configured: none in persistent_peers (normal for a solo rig)"
+  [ -n "$CFG_FULL" ] && CFG_IDS=$(printf '%s\n' "$CFG_FULL" | sed -E 's/@.*//')
 
-  # 3) live peers (filmed empty path; populated rows film on orion)
   NI=$(curl -s "$HTTP_NODE/net_info")
   NLIVE=$(printf '%s' "$NI" | jq -r '.result.peers | length' 2>/dev/null)
   case "$NLIVE" in ''|*[!0-9]*) say "rpc       : /net_info UNREADABLE"; return 0 ;; esac
-  say "-- live peers ($NLIVE) --"
-  LIVE_IDS=""
-  FLAGS=0
+  ROWS=""
   if [ "$NLIVE" -gt 0 ]; then
     ROWS=$(printf '%s' "$NI" | jq -r '.result.peers[] | [.node_info.id, (if .is_outbound then "outbound" else "inbound" end), (.remote_ip // "?")] | join("|")')
+  fi
+
+  # 3) configured list - every entry checked against the live set
+  say "-- configured peers ($NCFG) --"
+  FLAGS=0
+  if [ "$NCFG" -eq 0 ]; then
+    say "cfg       : none in persistent_peers (normal for a solo rig)"
+  else
+    while IFS= read -r entry; do
+      [ -n "$entry" ] || continue
+      cid=${entry%%@*}
+      say "cfg       : $entry"
+      LIVEHIT=$(printf '%s\n' "$ROWS" | grep -m1 "^${cid}|")
+      if [ -n "$LIVEHIT" ]; then
+        lrest=${LIVEHIT#*|}; ldir=${lrest%%|*}; lip=${lrest##*|}
+        say "          LIVE  (dir=$ldir ip=$lip)"
+      else
+        say "          ABSENT (down, firewalled, or answering with a DIFFERENT ID)"
+        FLAGS=$((FLAGS+1))
+      fi
+    done <<< "$CFG_FULL"
+  fi
+
+  # 4) live list - every peer checked against the configured set
+  say "-- live peers ($NLIVE) --"
+  if [ "$NLIVE" -eq 0 ]; then
+    say "peer      : none (normal for a solo rig - reported, not failed)"
+  else
     while IFS= read -r row; do
       [ -n "$row" ] || continue
       pid=${row%%|*}; rest=${row#*|}; pdir=${rest%%|*}; rip=${rest#*|}
       say "peer      : $pid  dir=$pdir  ip=$rip"
-      LIVE_IDS="$LIVE_IDS$pid"$'\n'
-      printf '%s\n' "$CFG_IDS" | grep -qx "$pid" || { say "  FLAG: connected but NOT in persistent_peers"; FLAGS=$((FLAGS+1)); }
+      if printf '%s\n' "$CFG_IDS" | grep -qx "$pid"; then
+        say "          matches configured entry"
+      else
+        say "          NOT in persistent_peers (unexpected connection)"
+        FLAGS=$((FLAGS+1))
+      fi
     done <<< "$ROWS"
-  else
-    say "peer      : none (normal for a solo rig - reported, not failed)"
-  fi
-
-  # 4) configured-but-absent (down peer, or one answering with a different ID)
-  if [ "$NCFG" -gt 0 ]; then
-    while IFS= read -r cid; do
-      [ -n "$cid" ] || continue
-      printf '%s' "$LIVE_IDS" | grep -qx "$cid" || { say "  FLAG: configured $cid absent from live peers (down, or answering with a DIFFERENT ID)"; FLAGS=$((FLAGS+1)); }
-    done <<< "$CFG_IDS"
   fi
 
   # 5) summary + band state (state law)
